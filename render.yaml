@@ -18,6 +18,8 @@ services:
       # real values to this file:
       #   ADMIN_PASSWORD      (REQUIRED — the shared dashboard password)
       #   AUTH_SECRET         (REQUIRED — long random string, signs sessions)
+      #   NEXT_PUBLIC_SITE_URL (your live URL, e.g. https://foyer.onrender.com —
+      #                         used for links inside outgoing emails)
       #   GROQ_API_KEY
       #   GROQ_MODEL          (optional, defaults to llama-3.3-70b-versatile)
       #   GMAIL_USER

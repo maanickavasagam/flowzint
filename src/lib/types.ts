@@ -34,6 +34,7 @@ export type EventType =
 export interface QualificationState {
   name: string | null;
   email: string | null;
+  company: string | null;
   industry: string | null;
   companySize: string | null; // raw phrase, e.g. "about 200 people"
   companySizeBucket: "1-50" | "51-500" | "500+" | null;

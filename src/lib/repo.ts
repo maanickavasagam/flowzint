@@ -1,3 +1,4 @@
+import type { Database } from "better-sqlite3";
 import { db } from "./db";
 import { DEFAULT_WEIGHTS, scoreLead } from "./scoring";
 import { FIELD_QUESTIONS, EMPTY_STATE } from "./conversation";
@@ -73,8 +74,51 @@ export function upsertContact(input: {
     .get(info.lastInsertRowid) as Contact;
 }
 
-export function listContacts(): Contact[] {
-  return db
+/** Look up a contact by exact email, if any. */
+export function getContactByEmail(email: string): Contact | undefined {
+  return db.prepare("SELECT * FROM contacts WHERE email = ?").get(email) as
+    | Contact
+    | undefined;
+}
+
+/**
+ * Fill in missing fields on an existing contact (matched by id, not email).
+ * Used when a chat visitor finally shares their email via a booking/newsletter
+ * card: their contact row already exists with name/company/industry, and this
+ * completes it instead of creating a second, bare row with just the email.
+ */
+export function completeContact(
+  id: number,
+  fields: {
+    name?: string | null;
+    email?: string | null;
+    company?: string | null;
+    industry?: string | null;
+    companySize?: string | null;
+  }
+): Contact {
+  db.prepare(
+    `UPDATE contacts SET
+       name = COALESCE(?, name),
+       email = COALESCE(?, email),
+       company = COALESCE(?, company),
+       industry = COALESCE(?, industry),
+       company_size = COALESCE(?, company_size),
+       updated_at = datetime('now')
+     WHERE id = ?`
+  ).run(
+    fields.name ?? null,
+    fields.email ?? null,
+    fields.company ?? null,
+    fields.industry ?? null,
+    fields.companySize ?? null,
+    id
+  );
+  return db.prepare("SELECT * FROM contacts WHERE id = ?").get(id) as Contact;
+}
+
+export function listContacts(database: Database = db): Contact[] {
+  return database
     .prepare("SELECT * FROM contacts ORDER BY created_at DESC")
     .all() as Contact[];
 }
@@ -148,8 +192,8 @@ export interface LeadWithContact extends Lead {
   contact_company: string | null;
 }
 
-export function listLeads(): LeadWithContact[] {
-  return db
+export function listLeads(database: Database = db): LeadWithContact[] {
+  return database
     .prepare(
       `SELECT l.*, c.name AS contact_name, c.email AS contact_email,
               c.company AS contact_company
@@ -165,8 +209,8 @@ export function listLeads(): LeadWithContact[] {
 
 const RUBRIC_KEY = "scoring_weights";
 
-export function getScoringWeights(): ScoringWeights {
-  const row = db
+export function getScoringWeights(database: Database = db): ScoringWeights {
+  const row = database
     .prepare("SELECT value FROM app_settings WHERE key = ?")
     .get(RUBRIC_KEY) as { value: string } | undefined;
   if (!row) return DEFAULT_WEIGHTS;
@@ -201,9 +245,14 @@ export interface RescoreSummary {
 /**
  * Re-score every stored lead against a rubric. Runs in one transaction so the
  * dashboard reflects the new rubric the moment the request returns.
+ * With `dryRun`, only the summary is computed and nothing is written.
  */
-export function rescoreAllLeads(w: ScoringWeights): RescoreSummary {
-  const leads = db
+export function rescoreAllLeads(
+  w: ScoringWeights,
+  database: Database = db,
+  dryRun = false
+): RescoreSummary {
+  const leads = database
     .prepare("SELECT id, temperature, score, qualification FROM leads")
     .all() as {
     id: number;
@@ -212,11 +261,11 @@ export function rescoreAllLeads(w: ScoringWeights): RescoreSummary {
     qualification: string;
   }[];
 
-  const update = db.prepare(
+  const update = database.prepare(
     `UPDATE leads SET score = ?, temperature = ?, score_breakdown = ?,
        updated_at = datetime('now') WHERE id = ?`
   );
-  const syncSession = db.prepare(
+  const syncSession = database.prepare(
     "UPDATE chat_sessions SET score = ?, temperature = ? WHERE lead_id = ?"
   );
 
@@ -228,7 +277,7 @@ export function rescoreAllLeads(w: ScoringWeights): RescoreSummary {
   };
   let changed = 0;
 
-  const run = db.transaction(() => {
+  const run = database.transaction(() => {
     for (const lead of leads) {
       let state;
       try {
@@ -252,6 +301,8 @@ export function rescoreAllLeads(w: ScoringWeights): RescoreSummary {
           transitionMap.set(key, (transitionMap.get(key) || 0) + 1);
         }
       }
+
+      if (dryRun) continue;
 
       update.run(
         breakdown.total,
@@ -282,8 +333,8 @@ export interface LeadDetail {
   weights: ScoringWeights;
 }
 
-export function getLeadDetail(leadId: number): LeadDetail | null {
-  const lead = db
+export function getLeadDetail(leadId: number, database: Database = db): LeadDetail | null {
+  const lead = database
     .prepare(
       `SELECT l.*, c.name AS contact_name, c.email AS contact_email,
               c.company AS contact_company
@@ -293,7 +344,7 @@ export function getLeadDetail(leadId: number): LeadDetail | null {
     .get(leadId) as LeadWithContact | undefined;
   if (!lead) return null;
 
-  const messages = lead.session_id ? listMessages(lead.session_id) : [];
+  const messages = lead.session_id ? listMessages(lead.session_id, database) : [];
 
   let qualification: QualificationState;
   let breakdown: ScoreBreakdown;
@@ -308,7 +359,7 @@ export function getLeadDetail(leadId: number): LeadDetail | null {
     breakdown = {} as ScoreBreakdown;
   }
 
-  return { lead, messages, qualification, breakdown, weights: getScoringWeights() };
+  return { lead, messages, qualification, breakdown, weights: getScoringWeights(database) };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -335,8 +386,8 @@ export interface ObjectionStat {
  * Which objections show up, and how often the visitor still booked afterwards.
  * Turns raw chat into "this objection is costing us pipeline".
  */
-export function getObjectionStats(): ObjectionStat[] {
-  const rows = db
+export function getObjectionStats(database: Database = db): ObjectionStat[] {
+  const rows = database
     .prepare(
       `SELECT e.session_id AS sid, e.meta AS meta,
               EXISTS(SELECT 1 FROM events b
@@ -394,8 +445,8 @@ const FIELD_LABELS: Record<string, string> = {
  * Where unfinished conversations stall — the first question the visitor never
  * answered. Shows which question is bleeding the funnel.
  */
-export function getDropOffStats(): DropOffStat[] {
-  const rows = db
+export function getDropOffStats(database: Database = db): DropOffStat[] {
+  const rows = database
     .prepare(
       `SELECT qualification FROM chat_sessions
        WHERE status = 'active'`
@@ -471,8 +522,8 @@ export interface OpportunityWithContact extends Opportunity {
   temperature: LeadTemperature;
 }
 
-export function listOpportunities(): OpportunityWithContact[] {
-  return db
+export function listOpportunities(database: Database = db): OpportunityWithContact[] {
+  return database
     .prepare(
       `SELECT o.*, c.name AS contact_name, c.company AS contact_company,
               l.temperature AS temperature
@@ -519,8 +570,8 @@ export interface MeetingWithContact extends Meeting {
   temperature: LeadTemperature | null;
 }
 
-export function listMeetings(): MeetingWithContact[] {
-  return db
+export function listMeetings(database: Database = db): MeetingWithContact[] {
+  return database
     .prepare(
       `SELECT m.*, c.company AS company, l.temperature AS temperature
        FROM meetings m
@@ -597,8 +648,8 @@ export function addMessage(input: {
     .get(info.lastInsertRowid) as ChatMessageDTO;
 }
 
-export function listMessages(sessionId: string): ChatMessageDTO[] {
-  return db
+export function listMessages(sessionId: string, database: Database = db): ChatMessageDTO[] {
+  return database
     .prepare(
       "SELECT * FROM chat_messages WHERE session_id = ? ORDER BY id ASC"
     )
@@ -666,16 +717,16 @@ export function createNotification(input: {
     .get(info.lastInsertRowid) as SlackNotification;
 }
 
-export function listNotifications(limit = 30): SlackNotification[] {
-  return db
+export function listNotifications(limit = 30, database: Database = db): SlackNotification[] {
+  return database
     .prepare(
       "SELECT * FROM slack_notifications ORDER BY created_at DESC, id DESC LIMIT ?"
     )
     .all(limit) as SlackNotification[];
 }
 
-export function unreadNotificationCount(): number {
-  const row = db
+export function unreadNotificationCount(database: Database = db): number {
+  const row = database
     .prepare("SELECT COUNT(*) AS n FROM slack_notifications WHERE read = 0")
     .get() as { n: number };
   return row.n;
@@ -706,9 +757,9 @@ export interface FunnelStage {
   conversion: number; // % of top-of-funnel
 }
 
-export function getFunnel(): FunnelStage[] {
+export function getFunnel(database: Database = db): FunnelStage[] {
   const counts = FUNNEL_STAGES.map((s) => {
-    const row = db
+    const row = database
       .prepare("SELECT COUNT(*) AS n FROM events WHERE type = ?")
       .get(s.key) as { n: number };
     return { ...s, count: row.n };
@@ -735,27 +786,27 @@ export interface Kpis {
   pipelineValue: number;
 }
 
-export function getKpis(): Kpis {
+export function getKpis(database: Database = db): Kpis {
   const totalChats = (
-    db.prepare("SELECT COUNT(*) AS n FROM chat_sessions").get() as { n: number }
+    database.prepare("SELECT COUNT(*) AS n FROM chat_sessions").get() as { n: number }
   ).n;
   const meetings = (
-    db.prepare("SELECT COUNT(*) AS n FROM meetings").get() as { n: number }
+    database.prepare("SELECT COUNT(*) AS n FROM meetings").get() as { n: number }
   ).n;
   const sqls = (
-    db
+    database
       .prepare("SELECT COUNT(*) AS n FROM leads WHERE temperature IN ('warm','hot')")
       .get() as { n: number }
   ).n;
 
-  const temps = db
+  const temps = database
     .prepare("SELECT temperature, COUNT(*) AS n FROM leads GROUP BY temperature")
     .all() as { temperature: LeadTemperature; n: number }[];
   const tempMap: Record<string, number> = {};
   for (const t of temps) tempMap[t.temperature] = t.n;
 
   const pipeline = (
-    db
+    database
       .prepare(
         "SELECT COALESCE(SUM(amount),0) AS v FROM opportunities WHERE stage NOT IN ('closed_lost')"
       )
@@ -763,7 +814,7 @@ export function getKpis(): Kpis {
   ).v;
 
   // avg qualification time: from session start to the qualified event.
-  const rows = db
+  const rows = database
     .prepare(
       `SELECT s.started_at AS start, e.created_at AS qend
        FROM chat_sessions s
@@ -811,8 +862,8 @@ export interface RecentSession {
   outcome: string;
 }
 
-export function getRecentSessions(limit = 12): RecentSession[] {
-  return db
+export function getRecentSessions(limit = 12, database: Database = db): RecentSession[] {
+  return database
     .prepare(
       `SELECT s.id, s.page, s.status, s.temperature, s.score, s.started_at,
               c.name AS contact_name, c.company AS company,
@@ -832,8 +883,8 @@ export function getRecentSessions(limit = 12): RecentSession[] {
 }
 
 /** Daily chat volume for the analytics area chart (last 14 days). */
-export function getChatTrend(): { date: string; chats: number; meetings: number }[] {
-  const chats = db
+export function getChatTrend(database: Database = db): { date: string; chats: number; meetings: number }[] {
+  const chats = database
     .prepare(
       `SELECT date(started_at) AS d, COUNT(*) AS n
        FROM chat_sessions
@@ -841,7 +892,7 @@ export function getChatTrend(): { date: string; chats: number; meetings: number 
        GROUP BY date(started_at)`
     )
     .all() as { d: string; n: number }[];
-  const meetings = db
+  const meetings = database
     .prepare(
       `SELECT date(created_at) AS d, COUNT(*) AS n
        FROM meetings
@@ -879,13 +930,13 @@ function fill14(rows: { d: string; n: number }[]): number[] {
   return out;
 }
 
-export function getCrmSeries(): {
+export function getCrmSeries(database: Database = db): {
   contacts: number[];
   hotLeads: number[];
   meetings: number[];
   pipeline: number[];
 } {
-  const q = (sql: string) => fill14(db.prepare(sql).all() as { d: string; n: number }[]);
+  const q = (sql: string) => fill14(database.prepare(sql).all() as { d: string; n: number }[]);
   return {
     contacts: q(
       `SELECT date(created_at) d, COUNT(*) n FROM contacts

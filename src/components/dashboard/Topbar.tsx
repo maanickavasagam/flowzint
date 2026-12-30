@@ -1,9 +1,9 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { NotificationBell } from "./NotificationBell";
 import { MobileTopNav } from "./Sidebar";
 import { UserMenu } from "./UserMenu";
+import { useDashboardMode } from "./useDashboardMode";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
 const TITLES: Record<string, { title: string; subtitle: string }> = {
@@ -21,9 +21,9 @@ const TITLES: Record<string, { title: string; subtitle: string }> = {
   },
 };
 
-export function Topbar({ email }: { email: string }) {
-  const pathname = usePathname();
-  const meta = TITLES[pathname] || { title: "Dashboard", subtitle: "" };
+export function Topbar({ email }: { email?: string }) {
+  const { page } = useDashboardMode();
+  const meta = TITLES[page] || { title: "Dashboard", subtitle: "" };
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/70 backdrop-blur-xl">
@@ -40,7 +40,7 @@ export function Topbar({ email }: { email: string }) {
           <MobileTopNav />
           <ThemeToggle />
           <NotificationBell />
-          <UserMenu email={email} />
+          {email && <UserMenu email={email} />}
         </div>
       </div>
     </header>

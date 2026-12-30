@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { Sparkles, Loader2, Lock, ShieldCheck } from "lucide-react";
@@ -118,6 +119,17 @@ function LoginForm() {
             )}
           </Button>
         </form>
+
+        <p className="mt-5 text-center text-sm text-muted-foreground">
+          Just looking?{" "}
+          <Link
+            href="/demo/crm"
+            className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
+          >
+            Explore the demo
+          </Link>
+          , no sign-in needed.
+        </p>
 
         <div className="mt-6 flex items-center gap-2 border-t border-border pt-5 text-xs text-muted-foreground">
           <ShieldCheck className="h-4 w-4 text-teal" />

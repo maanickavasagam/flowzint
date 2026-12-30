@@ -18,6 +18,7 @@ export function BookDemoForm() {
   const [company, setCompany] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [confirmed, setConfirmed] = React.useState<BookingSlot | null>(null);
+  const [emailed, setEmailed] = React.useState(false);
   const [error, setError] = React.useState("");
 
   React.useEffect(() => {
@@ -57,8 +58,10 @@ export function BookDemoForm() {
           slotLabel: selected.label,
         }),
       }).then((r) => r.json());
-      if (res.ok) setConfirmed(selected);
-      else setError(res.error || "Something went wrong.");
+      if (res.ok) {
+        setEmailed(Boolean(res.emailed));
+        setConfirmed(selected);
+      } else setError(res.error || "Something went wrong.");
     } catch {
       setError("Something went wrong.");
     } finally {
@@ -89,9 +92,18 @@ export function BookDemoForm() {
           {confirmed.label}
         </p>
         <p className="mt-4 text-sm text-muted-foreground">
-          We&apos;ve sent a calendar invite to{" "}
-          <span className="text-foreground">{email}</span>. Can&apos;t wait to
-          show you Foyer in action.
+          {emailed ? (
+            <>
+              We&apos;ve sent a confirmation email to{" "}
+              <span className="text-foreground">{email}</span>.
+            </>
+          ) : (
+            <>
+              Our team will follow up at{" "}
+              <span className="text-foreground">{email}</span> with the details.
+            </>
+          )}{" "}
+          Can&apos;t wait to show you Foyer in action.
         </p>
       </motion.div>
     );

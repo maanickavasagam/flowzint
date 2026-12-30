@@ -5,6 +5,8 @@ import {
   createMeeting,
   updateSession,
   upsertContact,
+  getContactByEmail,
+  completeContact,
   createOpportunity,
   setLeadStatus,
   logEvent,
@@ -38,14 +40,29 @@ export async function POST(req: NextRequest) {
     }
 
     const session = sessionId ? getSession(sessionId) : undefined;
+    let chatState: { company?: string | null; industry?: string | null; companySize?: string | null } = {};
+    try {
+      chatState = session?.qualification ? JSON.parse(session.qualification) : {};
+    } catch {
+      chatState = {};
+    }
 
-    // Ensure a contact exists even for direct (non-chat) bookings.
-    const contact = upsertContact({
+    // One complete contact row per person: enrich an existing row (matched by
+    // email, else the chat session's earlier row) rather than creating a bare
+    // duplicate holding only the email.
+    const fields = {
       name,
-      email,
-      company: company?.trim() || null,
-    });
-    const contactId = session?.contact_id ?? contact.id;
+      company: company?.trim() || chatState.company || null,
+      industry: chatState.industry ?? null,
+      companySize: chatState.companySize ?? null,
+    };
+    const byEmail = getContactByEmail(email);
+    const contact = byEmail
+      ? completeContact(byEmail.id, fields)
+      : session?.contact_id
+        ? completeContact(session.contact_id, { email, ...fields })
+        : upsertContact({ email, ...fields });
+    const contactId = contact.id;
     const leadId = session?.lead_id ?? null;
 
     const meeting = createMeeting({

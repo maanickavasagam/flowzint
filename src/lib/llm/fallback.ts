@@ -34,6 +34,8 @@ export function fallbackTurn(
   // e.g. "600 people" is read as team size, not budget.
   if (collecting === "name" && text && !email) {
     patch.name = cleanName(text);
+  } else if (collecting === "company" && text) {
+    patch.company = text.slice(0, 80);
   } else if (collecting === "industry" && text) {
     patch.industry = text.slice(0, 60);
   } else if (collecting === "companySizeBucket") {
@@ -75,7 +77,16 @@ export function fallbackTurn(
     ? next.question
     : "Amazing — that's everything I need. One sec while I pull together next steps for you. ✨";
 
-  return { reply, patch, objection, usedLlm: false, provider: "rules" };
+  return {
+    reply,
+    patch,
+    objection,
+    // Deterministic by construction: `reply` above IS `next.question`, so the
+    // field is always exactly right — no inference needed, unlike the LLM path.
+    askedField: (next?.field as TurnResult["askedField"]) ?? null,
+    usedLlm: false,
+    provider: "rules",
+  };
 }
 
 function cleanName(text: string): string {

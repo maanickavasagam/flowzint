@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 /**
@@ -8,7 +9,12 @@ import path from "node:path";
  */
 const DB_PATH =
   process.env.FOYER_DB_PATH ||
-  path.join(process.cwd(), "data", "foyer.db");
+  // Vercel's project folder is read-only at runtime; only the temp folder is
+  // writable there (and it resets between server instances).
+  path.join(
+    process.env.VERCEL ? os.tmpdir() : path.join(process.cwd(), "data"),
+    "foyer.db"
+  );
 
 declare global {
   // eslint-disable-next-line no-var
@@ -140,8 +146,16 @@ function migrate(db: Database.Database) {
   `);
 }
 
-export function isSeeded(): boolean {
-  const row = db
+/** A private in-memory database with the full schema (used by the public demo). */
+export function createMemoryDb(): Database.Database {
+  const memory = new Database(":memory:");
+  memory.pragma("foreign_keys = ON");
+  migrate(memory);
+  return memory;
+}
+
+export function isSeeded(database: Database.Database = db): boolean {
+  const row = database
     .prepare("SELECT COUNT(*) AS n FROM contacts")
     .get() as { n: number };
   return row.n > 0;

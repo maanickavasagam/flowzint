@@ -119,6 +119,36 @@ export async function sendBookingConfirmation(input: {
   });
 }
 
+export async function sendNurtureResource(input: {
+  to: string;
+  resourceTitle: string;
+  resourceDescription: string;
+  resourceUrl: string;
+}): Promise<boolean> {
+  // NEXT_PUBLIC_SITE_URL should be the deployed origin so emailed links work
+  // for recipients; localhost is only right during local development.
+  const base =
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : "http://localhost:3000");
+  const absoluteUrl = input.resourceUrl.startsWith("http")
+    ? input.resourceUrl
+    : `${base}${input.resourceUrl}`;
+  return sendEmail({
+    to: input.to,
+    subject: `${input.resourceTitle} — here's your copy`,
+    html: `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:auto">
+        <h2 style="color:#7c3aed">Here's what you asked for 📘</h2>
+        <p style="font-size:18px;font-weight:600">${escapeHtml(input.resourceTitle)}</p>
+        <p>${escapeHtml(input.resourceDescription)}</p>
+        <p><a href="${absoluteUrl}" style="color:#7c3aed;font-weight:600">Read it here →</a></p>
+        <p style="color:#888;font-size:12px">— The Foyer team</p>
+      </div>`,
+  });
+}
+
 /** Post a hot-lead alert to a real Slack Incoming Webhook, if configured. */
 export async function notifyHotLead(title: string, body: string): Promise<boolean> {
   const url = process.env.SLACK_WEBHOOK_URL;

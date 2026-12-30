@@ -10,15 +10,17 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { relativeTime } from "@/lib/utils";
 import type { SlackNotification } from "@/lib/types";
+import { useDashboardMode } from "./useDashboardMode";
 
 export function NotificationBell() {
   const [items, setItems] = React.useState<SlackNotification[]>([]);
   const [unread, setUnread] = React.useState(0);
   const [open, setOpen] = React.useState(false);
+  const { demo, api } = useDashboardMode();
 
   const load = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/notifications", { cache: "no-store" }).then(
+      const res = await fetch(api.notifications, { cache: "no-store" }).then(
         (r) => r.json()
       );
       setItems(res.notifications || []);
@@ -26,19 +28,21 @@ export function NotificationBell() {
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [api.notifications]);
 
   React.useEffect(() => {
     load();
+    if (demo) return; // sample alerts never change
     const t = setInterval(load, 5000); // poll for a real-time feel
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, demo]);
 
   async function onOpenChange(o: boolean) {
     setOpen(o);
     if (o && unread > 0) {
       setUnread(0);
-      await fetch("/api/notifications", {
+      if (demo) return;
+      await fetch(api.notifications, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "read" }),

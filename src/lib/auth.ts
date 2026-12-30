@@ -86,6 +86,14 @@ export async function verifySession(
   token: string | undefined | null
 ): Promise<SessionPayload | null> {
   if (!token) return null;
+  // The dev fallback secret is public, so never trust it in production.
+  if (
+    process.env.NODE_ENV === "production" &&
+    !process.env.AUTH_SECRET &&
+    !process.env.ADMIN_PASSWORD
+  ) {
+    return null;
+  }
   const [body, sig] = token.split(".");
   if (!body || !sig) return null;
   const expected = b64urlEncode(await hmac(body));

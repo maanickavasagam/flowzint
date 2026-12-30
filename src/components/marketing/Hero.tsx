@@ -65,7 +65,7 @@ export function Hero() {
               </Link>
             </Button>
             <Button asChild variant="outline" size="lg">
-              <Link href="/pricing">View pricing</Link>
+              <Link href="/demo/crm">Try the live dashboard</Link>
             </Button>
           </motion.div>
 

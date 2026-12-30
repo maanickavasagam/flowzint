@@ -1,5 +1,6 @@
+import type { Database } from "better-sqlite3";
 import { db, isSeeded } from "./db";
-import { scoreLead } from "./scoring";
+import { DEFAULT_WEIGHTS, maxScoreFor, scoreLead } from "./scoring";
 import type { QualificationState } from "./types";
 
 /* Deterministic RNG so the seed set is stable across runs. */
@@ -10,7 +11,8 @@ function makeRng(seed: number) {
     return s / 0xffffffff;
   };
 }
-const rand = makeRng(20260702);
+const SEED = 20260702;
+let rand = makeRng(SEED);
 const pick = <T>(arr: T[]): T => arr[Math.floor(rand() * arr.length)];
 
 type Bucket = QualificationState["companySizeBucket"];
@@ -93,6 +95,7 @@ function buildQualification(p: Persona): QualificationState {
   return {
     name: p.name,
     email: p.email,
+    company: p.company,
     industry: p.industry,
     companySize: p.sizePhrase,
     companySizeBucket: p.size,
@@ -119,10 +122,14 @@ const CONVO_SNIPPETS = (p: Persona) => [
   { role: "user", content: p.useCase === "match" ? "Booking more demos from our website traffic." : "Just seeing what's out there." },
 ];
 
-export function seedDatabase(force = false): { seeded: boolean } {
-  if (isSeeded() && !force) return { seeded: false };
+export function seedDatabase(
+  force = false,
+  database: Database = db
+): { seeded: boolean } {
+  if (isSeeded(database) && !force) return { seeded: false };
+  rand = makeRng(SEED); // same sample set every time, whichever database it fills
 
-  const clear = db.transaction(() => {
+  const clear = database.transaction(() => {
     for (const t of [
       "slack_notifications",
       "events",
@@ -133,47 +140,47 @@ export function seedDatabase(force = false): { seeded: boolean } {
       "leads",
       "contacts",
     ]) {
-      db.prepare(`DELETE FROM ${t}`).run();
-      db.prepare(`DELETE FROM sqlite_sequence WHERE name = ?`).run(t);
+      database.prepare(`DELETE FROM ${t}`).run();
+      database.prepare(`DELETE FROM sqlite_sequence WHERE name = ?`).run(t);
     }
   });
   clear();
 
-  const insertContact = db.prepare(
+  const insertContact = database.prepare(
     `INSERT INTO contacts (name, email, company, industry, company_size, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, datetime('now', ?), datetime('now', ?))`
   );
-  const insertSession = db.prepare(
+  const insertSession = database.prepare(
     `INSERT INTO chat_sessions (id, contact_id, lead_id, status, page, temperature, score, qualification, started_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?), datetime('now', ?))`
   );
-  const insertMessage = db.prepare(
+  const insertMessage = database.prepare(
     `INSERT INTO chat_messages (session_id, role, content, created_at) VALUES (?, ?, ?, datetime('now', ?))`
   );
-  const insertLead = db.prepare(
+  const insertLead = database.prepare(
     `INSERT INTO leads (contact_id, session_id, status, score, temperature, qualification, score_breakdown, source, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?), datetime('now', ?))`
   );
-  const insertOpp = db.prepare(
+  const insertOpp = database.prepare(
     `INSERT INTO opportunities (lead_id, contact_id, name, stage, amount, probability, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, datetime('now', ?), datetime('now', ?))`
   );
-  const insertMeeting = db.prepare(
+  const insertMeeting = database.prepare(
     `INSERT INTO meetings (lead_id, contact_id, name, email, slot_iso, slot_label, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, 'confirmed', datetime('now', ?))`
   );
-  const insertEvent = db.prepare(
+  const insertEvent = database.prepare(
     `INSERT INTO events (session_id, lead_id, type, meta, created_at) VALUES (?, ?, ?, ?, datetime('now', ?))`
   );
-  const insertEventAt = db.prepare(
+  const insertEventAt = database.prepare(
     `INSERT INTO events (session_id, lead_id, type, meta, created_at) VALUES (?, ?, ?, ?, datetime('now', ?, ?))`
   );
-  const insertNotif = db.prepare(
+  const insertNotif = database.prepare(
     `INSERT INTO slack_notifications (lead_id, session_id, channel, title, body, temperature, read, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now', ?))`
   );
 
-  const run = db.transaction(() => {
+  const run = database.transaction(() => {
     let sessionCounter = 0;
     let slotCounter = 0;
 
@@ -296,7 +303,7 @@ export function seedDatabase(force = false): { seeded: boolean } {
           sid,
           "#sales-hot-leads",
           `🔥 Hot lead: ${p.name}`,
-          `${p.name} (${p.industry}) scored ${breakdown.total}/11 — team ${p.sizePhrase}, timeline ${p.timeline}. Reach out fast!`,
+          `${p.name} (${p.industry}) scored ${breakdown.total}/${maxScoreFor(DEFAULT_WEIGHTS)} — team ${p.sizePhrase}, timeline ${p.timeline}. Reach out fast!`,
           "hot",
           p.daysAgo <= 2 ? 0 : 1,
           mod

@@ -314,10 +314,12 @@ export function ChatWidget({
               {actions.booking && (
                 <BookingCard
                   sessionId={sessionId}
-                  onConfirmed={(label, email) => {
+                  onConfirmed={(label, email, emailed) => {
                     setActions({});
                     pushAssistant(
-                      `✅ You're confirmed for ${label}. I've sent the invite to ${email} — see you then!`
+                      emailed
+                        ? `✅ You're confirmed for ${label}. I've sent the confirmation to ${email} — see you then!`
+                        : `✅ You're confirmed for ${label}. Our team will follow up at ${email} with the details — see you then!`
                     );
                   }}
                   onDone={() => setActions({})}
@@ -510,7 +512,7 @@ function BookingCard({
 }: {
   sessionId: string;
   onDone: () => void;
-  onConfirmed?: (label: string, email: string) => void;
+  onConfirmed?: (label: string, email: string, emailed: boolean) => void;
 }) {
   const [slots, setSlots] = React.useState<BookingSlot[]>([]);
   const [selected, setSelected] = React.useState<BookingSlot | null>(null);
@@ -534,7 +536,7 @@ function BookingCard({
     if (!selected || !name.trim() || !email.trim()) return;
     setSubmitting(true);
     try {
-      await fetch("/api/booking", {
+      const res = await fetch("/api/booking", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -544,9 +546,9 @@ function BookingCard({
           slotIso: selected.iso,
           slotLabel: selected.label,
         }),
-      });
+      }).then((r) => r.json());
       setConfirmed(selected);
-      onConfirmed?.(selected.label, email);
+      onConfirmed?.(selected.label, email, Boolean(res?.emailed));
     } finally {
       setSubmitting(false);
     }
@@ -666,17 +668,19 @@ function NewsletterCard({
 }) {
   const [email, setEmail] = React.useState("");
   const [done, setDone] = React.useState(false);
+  const [emailed, setEmailed] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
 
   async function submit() {
     if (!email.trim()) return;
     setSubmitting(true);
     try {
-      await fetch("/api/newsletter", {
+      const res = await fetch("/api/newsletter", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, sessionId }),
-      });
+        body: JSON.stringify({ email, sessionId, resource }),
+      }).then((r) => r.json());
+      setEmailed(Boolean(res?.emailed));
       setDone(true);
     } finally {
       setSubmitting(false);
@@ -699,7 +703,8 @@ function NewsletterCard({
       </p>
       {done ? (
         <div className="flex items-center gap-2 rounded-xl bg-teal/10 px-3 py-2.5 text-sm text-teal">
-          <Check className="h-4 w-4" /> Sent! Check your inbox.
+          <Check className="h-4 w-4" />
+          {emailed ? "Sent! Check your inbox." : "You're on the list — we'll be in touch."}
           <button
             className="ml-auto text-xs underline opacity-70"
             onClick={onDone}

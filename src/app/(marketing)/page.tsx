@@ -246,7 +246,7 @@ export default function HomePage() {
                   </Link>
                 </Button>
                 <Button asChild variant="outline" size="lg">
-                  <Link href="/crm">Explore the dashboard</Link>
+                  <Link href="/demo/crm">Explore the dashboard</Link>
                 </Button>
               </div>
             </Reveal>

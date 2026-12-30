@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dimensionsFor, maxScoreFor, DEFAULT_WEIGHTS } from "@/lib/scoring";
 import { cn, formatDateTime } from "@/lib/utils";
+import { useDashboardMode } from "./useDashboardMode";
 import type {
   ChatMessageDTO,
   QualificationState,
@@ -51,6 +52,7 @@ export function LeadDrawer({
 }) {
   const [detail, setDetail] = React.useState<Detail | null>(null);
   const [loading, setLoading] = React.useState(false);
+  const { api } = useDashboardMode();
 
   React.useEffect(() => {
     if (leadId == null) {
@@ -58,11 +60,11 @@ export function LeadDrawer({
       return;
     }
     setLoading(true);
-    fetch(`/api/crm/lead?id=${leadId}`, { cache: "no-store" })
+    fetch(`${api.lead}?id=${leadId}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => setDetail(d.error ? null : d))
       .finally(() => setLoading(false));
-  }, [leadId]);
+  }, [leadId, api.lead]);
 
   const open = leadId != null;
   const spam = detail?.qualification?.spamFlags ?? 0;

@@ -3,6 +3,7 @@ import type { QualificationState, LeadTemperature } from "./types";
 export const EMPTY_STATE: QualificationState = {
   name: null,
   email: null,
+  company: null,
   industry: null,
   companySize: null,
   companySizeBucket: null,
@@ -102,8 +103,12 @@ export const FIELD_QUESTIONS: {
     question: "Before we dive in — what's your name?",
   },
   {
+    field: "company",
+    question: "Nice to meet you! What company are you with?",
+  },
+  {
     field: "industry",
-    question: "Nice to meet you! What kind of business are you in?",
+    question: "And what kind of business is that — your industry?",
   },
   {
     field: "companySizeBucket",
@@ -153,6 +158,22 @@ export const FIELD_QUICK_REPLIES: Partial<
   timelineBucket: ["ASAP / this month", "1–3 months", "Just exploring"],
   budgetLevel: ["Under $500/mo", "$500–1,500/mo", "$1,500+/mo", "Not sure yet"],
 };
+
+/** The full set of canned chip strings, across every field, for a fast lookup. */
+const ALL_QUICK_REPLIES = new Set(
+  Object.values(FIELD_QUICK_REPLIES).flat()
+);
+
+/**
+ * True if `text` is exactly one of our own quick-reply chip labels — a safe,
+ * curated string the app itself offers, never visitor-authored. Some of these
+ * (e.g. "$1,500+/mo") are almost all digits/symbols and would otherwise trip
+ * the gibberish heuristic below, so they're exempted from moderation entirely
+ * rather than tuning that heuristic to special-case currency formatting.
+ */
+export function isKnownQuickReply(text: string): boolean {
+  return ALL_QUICK_REPLIES.has(text.trim());
+}
 
 export function quickRepliesFor(
   field: keyof QualificationState | undefined
@@ -208,15 +229,21 @@ export function moderateMessage(text: string): ModerationResult {
     return { blocked: true, reason: "profane" };
   }
 
-  // Gibberish: a long unbroken token with almost no vowels (keyboard mashing),
-  // or a message that is mostly repeated / non-letter characters.
+  // Gibberish: a long, mostly-LETTERS token with almost no vowels (keyboard
+  // mashing like "asdkjhqwkjh"). Number-heavy tokens such as "$1,500+/mo" or
+  // "1-3mo" are legitimate answers, so the vowel test only applies to tokens
+  // that are predominantly alphabetic, and vowels are measured against the
+  // letters — not symbols/digits — in the token.
   const longest = raw.split(/\s+/).reduce((a, b) => (b.length > a.length ? b : a), "");
-  if (longest.length >= 10) {
+  const tokenLetters = (longest.match(/[a-z]/gi) || []).length;
+  if (longest.length >= 10 && tokenLetters / longest.length > 0.7) {
     const vowels = (longest.match(/[aeiou]/gi) || []).length;
-    if (vowels / longest.length < 0.18) return { blocked: true, reason: "gibberish" };
+    if (vowels / tokenLetters < 0.18) return { blocked: true, reason: "gibberish" };
   }
-  const letters = (raw.match(/[a-z]/gi) || []).length;
-  if (raw.length >= 6 && letters / raw.length < 0.35) {
+  // Substance check: letters AND digits both count — "$1500/mo", "400", and
+  // "1-3 months" are real answers. Only punctuation/symbol mash is gibberish.
+  const alnum = (raw.match(/[a-z0-9]/gi) || []).length;
+  if (raw.length >= 6 && alnum / raw.length < 0.35) {
     return { blocked: true, reason: "gibberish" };
   }
   if (/(.)\1{5,}/.test(t)) return { blocked: true, reason: "gibberish" };

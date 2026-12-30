@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { LeadBadge } from "@/components/shared/lead-badge";
 import { cn } from "@/lib/utils";
+import { useDashboardMode } from "./useDashboardMode";
 import type { ScoringWeights, LeadTemperature } from "@/lib/types";
 
 interface Summary {
@@ -73,6 +74,7 @@ export function RubricEditor({
   const [weights, setWeights] = React.useState<ScoringWeights>(initialWeights);
   const [saved, setSaved] = React.useState<ScoringWeights>(initialWeights);
   const [maxScore, setMaxScore] = React.useState(initialMax);
+  const { demo, api } = useDashboardMode();
   const [saving, setSaving] = React.useState(false);
   const [summary, setSummary] = React.useState<Summary | null>(null);
 
@@ -107,7 +109,7 @@ export function RubricEditor({
     setSaving(true);
     setSummary(null);
     try {
-      const res = await fetch("/api/crm/rubric", {
+      const res = await fetch(api.rubric, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(action === "reset" ? { action } : { weights }),
@@ -130,7 +132,8 @@ export function RubricEditor({
         <div>
           <h2 className="font-display text-lg font-semibold">Scoring rubric</h2>
           <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-            Tune how Foyer scores intent. Saving re-scores{" "}
+            Tune how Foyer scores intent. {demo ? "Previewing" : "Saving"}{" "}
+            re-scores{" "}
             <span className="text-foreground">every existing lead</span>{" "}
             instantly — no black box, no retraining.
           </p>
@@ -148,7 +151,8 @@ export function RubricEditor({
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <>
-                <Save className="h-4 w-4" /> Save &amp; re-score
+                <Save className="h-4 w-4" />{" "}
+                {demo ? "Preview re-score" : "Save & re-score"}
               </>
             )}
           </Button>

@@ -8,6 +8,7 @@ import {
   defaultQuestion,
   extractPatch,
   normalizeObjection,
+  normalizeAskedField,
   type HistoryMessage,
   type TurnResult,
 } from "./shared";
@@ -101,6 +102,7 @@ export async function qualifyWithGroq(
       reply: String(input.reply || "").trim() || defaultQuestion(state),
       patch: extractPatch(input, userText(history)),
       objection: normalizeObjection(input.objection),
+      askedField: normalizeAskedField(input.nextField),
       usedLlm: true,
       provider: "groq",
     };

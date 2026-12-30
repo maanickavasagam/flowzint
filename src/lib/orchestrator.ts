@@ -11,6 +11,7 @@ import {
   quickRepliesFor,
   moderateMessage,
   moderationReply,
+  isKnownQuickReply,
   answerQuestion,
   SPAM_LIMIT,
   SPAM_SHUTDOWN,
@@ -123,7 +124,12 @@ export async function processTurn(input: {
   addMessage({ sessionId, role: "user", content: message });
 
   /* ---- Moderation gate: reject profanity / gibberish before scoring ------ */
-  const mod = moderateMessage(message);
+  // Skip entirely for a tapped quick-reply chip — it's one of our own canned
+  // strings (e.g. "$1,500+/mo"), never visitor-authored, and some of them are
+  // mostly digits/symbols and would otherwise false-positive as gibberish.
+  const mod = isKnownQuickReply(message)
+    ? { blocked: false, reason: null }
+    : moderateMessage(message);
   if (mod.blocked) {
     state.spamFlags = (state.spamFlags ?? 0) + 1;
     updateSession(sessionId, { qualification: state });
@@ -162,6 +168,14 @@ export async function processTurn(input: {
 
   const turn = await qualifyTurn(history, state);
   state = mergeState(state, turn.patch);
+  // Which field turn.reply is actually asking about: the rules engine reports
+  // this exactly (its reply text IS that field's canned question); the LLM
+  // self-reports it via the "nextField" tool argument, since inferring it from
+  // before/after state snapshots is unreliable — the model may ask about a
+  // field one turn ahead of, or already covered by, what it just extracted.
+  // Falls back to the mechanical "first missing field" only if a provider
+  // omits it.
+  const askedField = turn.askedField ?? nextMissingField(state)?.field;
 
   // Prepend a canned rebuttal the first time each objection type appears.
   let rebuttal = "";
@@ -200,7 +214,7 @@ export async function processTurn(input: {
       const contact = upsertContact({
         name: state.name,
         email: state.email,
-        company: null,
+        company: state.company,
         industry: state.industry,
         companySize: state.companySize,
       });
@@ -211,7 +225,7 @@ export async function processTurn(input: {
       const contact = upsertContact({
         name: state.name,
         email: null,
-        company: null,
+        company: state.company,
         industry: state.industry,
         companySize: state.companySize,
       });
@@ -248,7 +262,7 @@ export async function processTurn(input: {
   // Compose reply + decide routing.
   const actions: TurnResponse["actions"] = {};
   let reply = turn.reply;
-  let options = currentOptions(state);
+  let options = quickRepliesFor(askedField);
 
   if (readyToRoute && !alreadyRouted) {
     logEvent({ sessionId, leadId, type: "qualified" });

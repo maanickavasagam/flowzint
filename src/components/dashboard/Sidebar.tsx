@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   BarChart3,
@@ -12,6 +11,7 @@ import {
 } from "lucide-react";
 import { BrandMark, BrandWordmark } from "@/components/shared/Logo";
 import { cn } from "@/lib/utils";
+import { useDashboardMode } from "./useDashboardMode";
 
 const NAV = [
   { href: "/crm", label: "CRM", icon: Users },
@@ -20,7 +20,7 @@ const NAV = [
 ];
 
 export function Sidebar() {
-  const pathname = usePathname();
+  const { demo, base, page } = useDashboardMode();
   return (
     <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-border bg-background/60 px-4 py-6 md:flex">
       <Link href="/" className="mb-8 flex items-center gap-2 px-2">
@@ -33,11 +33,11 @@ export function Sidebar() {
       </p>
       <nav className="flex flex-col gap-1">
         {NAV.map((n) => {
-          const active = pathname === n.href;
+          const active = page === n.href;
           return (
             <Link
               key={n.href}
-              href={n.href}
+              href={base + n.href}
               className={cn(
                 "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
                 active
@@ -68,7 +68,9 @@ export function Sidebar() {
             <p className="text-sm font-semibold">Demo mode</p>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            Live data from your chat sessions and seed set.
+            {demo
+              ? "Sample data only. Nothing you change is saved."
+              : "Live data from your chat sessions and seed set."}
           </p>
         </div>
       </div>
@@ -77,25 +79,28 @@ export function Sidebar() {
 }
 
 export function MobileTopNav() {
-  const pathname = usePathname();
+  const { base, page } = useDashboardMode();
   return (
     <div className="flex items-center gap-1 rounded-full border border-border bg-secondary/40 p-1 md:hidden">
       {[{ href: "/crm", label: "CRM", icon: LayoutDashboard }, ...NAV.slice(1)].map(
         (n) => {
-          const active = pathname === n.href;
+          const active = page === n.href;
           return (
             <Link
               key={n.href}
-              href={n.href}
+              href={base + n.href}
+              title={n.label}
+              aria-current={active ? "page" : undefined}
               className={cn(
-                "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium",
+                "flex items-center gap-1.5 rounded-full px-2.5 py-2 text-xs sm:px-3 sm:py-1.5 font-medium",
                 active
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground"
               )}
             >
               <n.icon className="h-3.5 w-3.5" />
-              {n.label}
+              {/* Icon-only on phones so the header fits; still read aloud. */}
+              <span className="sr-only sm:not-sr-only">{n.label}</span>
             </Link>
           );
         }
